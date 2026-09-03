@@ -1,6 +1,185 @@
-# Help Me Get Hired wiki
+# Help Me Get Hired
 
-The design definitions, screenshots, and guides of [Help Me Get Hired](https://github.com/braydevkin/helpmegethired). The repository holds everything the code is held to and everything about how it is built: the glossary (`CONTEXT.md`), the product vision and requirements, the architecture, the Architecture Decision Records, the workflow, and the release notes. The boundary is written in [docs/workflow.md](https://github.com/braydevkin/helpmegethired/blob/develop/docs/workflow.md#where-documentation-lives).
+Help Me Get Hired is a community platform that helps a Candidate prepare for one specific selection process. The Candidate builds a Profile from their Resume and LinkedIn data, pastes a Job Description, and the platform runs a sequence of AI analyses whose reasoning stays visible: an ATS score, a rebuilt Resume when the score is low, what to learn and a study plan, a cover letter, a mock interview, and a preparation summary. Every step is teachable: the Candidate sees why a recommendation was made, not only what it is.
+
+This page is the main documentation of the project. It publishes the system design as the maintainer draws it and walks through every part of it. The repository holds what the code is held to: the glossary ([CONTEXT.md](https://github.com/braydevkin/helpmegethired/blob/develop/CONTEXT.md)), the [product vision](https://github.com/braydevkin/helpmegethired/blob/develop/docs/product/vision.md) and [requirements](https://github.com/braydevkin/helpmegethired/blob/develop/docs/product/requirements.md), the [architecture](https://github.com/braydevkin/helpmegethired/blob/develop/docs/architecture.md), the [Architecture Decision Records](https://github.com/braydevkin/helpmegethired/blob/develop/docs/adr/README.md), the [workflow](https://github.com/braydevkin/helpmegethired/blob/develop/docs/workflow.md), and the release notes. The walkthrough below points at those documents wherever a box in a diagram is specified there, so the diagrams and the repository always say the same thing.
+
+- [The system at a glance](#the-system-at-a-glance)
+- [The Candidate journey](#the-candidate-journey)
+- [Sign up and sign in](#sign-up-and-sign-in)
+- [The AI pipeline](#the-ai-pipeline)
+- [How the diagrams are kept current](#how-the-diagrams-are-kept-current)
+- [Pages](#pages)
+
+## The system at a glance
+
+![System overview: backend entities and business logic, frontend flow](design/system/01-system-overview.png)
+
+The product is two deployables and one shared package, all in one monorepo (ADR-0001):
+
+| Box | What it is | Where it lives |
+| --- | --- | --- |
+| Backend | The NestJS API (ADR-0003). It stores the entities, guards every request with the Session, runs profile building, and runs the AI pipeline. | `apps/api` |
+| Frontend | The Next.js app (ADR-0002). It renders the Candidate journey step by step and only shows a step when the backend reports the previous one complete. | `apps/web` |
+| Shared contract | Not drawn: the Zod schemas and their inferred types that cross the HTTP boundary (ADR-0011). Both apps validate against the same schema. | `packages/shared` |
+
+### Entities
+
+The backend stores six entities. Each "Store" arrow in the diagram is a table in PostgreSQL (ADR-0005), reached through Kysely and created by a migration (ADR-0012). The names follow the glossary:
+
+| Entity in the diagram | Term | What it holds | Requirement |
+| --- | --- | --- | --- |
+| Account | Account | The identity of a Candidate: a verified email plus the Account Information (name, last name, phone with country code, optional address). | FR-01 |
+| Basic Profile | Basic Profile | The profile-level facts: full name, headline, summary, location, LinkedIn URL. A part of the Profile. | FR-04 |
+| Experiences | Experience | One position each in the Candidate's work history: company, role, period, description, skills. | FR-04 |
+| Projects | Project | Personal or professional work the Candidate can point to: name, description, link, skills. | FR-04 |
+| Job Descriptions | Job Description (not yet in the glossary; arrives with its task) | The text of the position the Candidate is preparing for, stored per Account and embedded for retrieval. | FR-05 |
+| Learnings | Learning (not yet in the glossary; arrives with its task) | What the Candidate should learn, accumulated across applications, and the study plans built from them. | FR-08 |
+
+Basic Profile, Experiences, and Projects together are the Profile. They are not typed in by the Candidate: they are built from the uploaded Resume PDF and the LinkedIn profile by the ingestion described under [The Candidate journey](#the-candidate-journey).
+
+### Core and the Get arrows
+
+The "Get" arrows show what the business logic reads. Basic Profile, Experiences, and Projects are read as the Candidate's side of every analysis. Learnings are read so a new application builds on what previous ones already found. The Job Description is marked **Core** because it is the pivot of everything below it: the two "Based on job description" labels say that no service runs in the abstract. Every analysis is for one Job Description, and the ATS score, the rebuilt Resume, the learnings, the study plan, and the cover letter are all answers to that one position.
+
+### Business Logic (BL)
+
+The five boxes under Business Logic are the AI services. Each one is a NestJS service wrapped as a LangChain tool (ADR-0004), and they run in a fixed order, one after the other (ADR-0009). [The AI pipeline](#the-ai-pipeline) walks through each one; this is the map:
+
+| Service | Answers | Requirement |
+| --- | --- | --- |
+| Resume ATS Level | How well the Resume matches the Job Description on ATS rules, as a score from 0 to 10. | FR-07 |
+| Resume Builder | A rebuilt Resume for that Job Description, only when the score is below 8. | FR-07 |
+| Learning with job applications | What the Candidate should learn, from their previous applications. | FR-08 |
+| Learn with A.I | A structured study plan over those learnings. | FR-08 |
+| Apply Helper | A cover letter for that Job Description, delivered with the Resume and the study plan. | FR-10 |
+
+### Frontend
+
+The right side of the diagram is the frontend in three moves: Sign Up / Sign In, Complete Profile, Provide Job Description. Those are the three things the Candidate does; everything else the platform does for them. The full step list is the application flow below.
+
+## The Candidate journey
+
+![Application flow, functional requirements, technical details, sign up and sign in flows](design/system/02-application-flow.png)
+
+### Application flow
+
+The journey is strictly ordered. A step becomes available only when the previous one is complete, and the backend, not the frontend, decides that (TC-06). Reading the top lane of the diagram left to right, then down:
+
+| Step | What happens | Requirement |
+| --- | --- | --- |
+| 1. Sign Up / Sign In | The Candidate opens a Session with their email and a One-Time Code. | FR-01 |
+| 2. Upload Resume PDF | The Candidate uploads a Resume as PDF. The file is parsed (TC-01). | FR-02 |
+| 3. Paste LinkedIn URL Profile | The Candidate pastes their LinkedIn profile URL and it is read through the LinkedIn API (TC-02). | FR-03 |
+| 4. A.I Profile Analysis | The Profile is built from both sources, by segment through a queue, with visible progress (TC-03, TC-04, TC-05). | FR-04 |
+| 5. Profile Page with strengths and weaknesses | The Candidate sees their Profile and what the analysis found strong and weak. | FR-04 |
+| 6. Paste Job Description | The Candidate pastes the Job Description of the position they want. | FR-05 |
+| 7. A.I Analysis comparing with profile | The first analysis compares the Job Description with the Profile. From here on RAG runs before every AI call (TC-07). | FR-06 |
+| 8. A.I Resume Recommendations | The ATS score and, below 8, the rebuilt Resume. | FR-07 |
+| 9. A.I Study Recommendations | The learnings and the structured study plan. | FR-08 |
+| 10. A.I Mock Interview | An interview for the target role. | FR-09 |
+| 11. Preparation summary with all success rates | A summary across every step with its success rates. | FR-11 |
+
+The Apply Helper (FR-10) is not a separate screen in the lane: its cover letter is produced by the pipeline between the study plan and the mock interview and delivered with the Resume and the study plan.
+
+### Functional requirements
+
+The blue panel lists the nine functional requirements as the maintainer wrote them. The repository's [requirements](https://github.com/braydevkin/helpmegethired/blob/develop/docs/product/requirements.md) split them into eleven, so the ATS score and the resume rebuild, the learnings and the study plan, the apply helper, and the summary each have an identifier a task can point at:
+
+| Panel | Requirement identifiers |
+| --- | --- |
+| 1. Account Register | FR-01 |
+| 2. Upload Resume PDF | FR-02 |
+| 3. Read LinkedIn Profile | FR-03 |
+| 4. Build Profile | FR-04 |
+| 5. Paste Job Description | FR-05 |
+| 6. A.I Analysis | FR-06 |
+| 7. A.I Recommendations for resume | FR-07, FR-10 |
+| 8. A.I Recommendations for studies | FR-08 |
+| 9. A.I Mock Interview | FR-09, FR-11 |
+
+### Technical details
+
+The green panel is the list of technical constraints. They are product decisions, so every implementation honours them; the repository numbers them TC-01 to TC-07 and the architecture records how each one is built:
+
+| Panel | Constraint | How it is built |
+| --- | --- | --- |
+| 1. Reading files | TC-01. The Resume is a PDF that must be parsed. | A segment processor of the ingestion reads the PDF. |
+| 2. Reading LinkedIn via API | TC-02. The LinkedIn profile is read through an API. | A segment processor of the ingestion reads LinkedIn. Which API and the fallback are an open question in the requirements. |
+| 3. Profile building by segment; queues, reads, recognizes, and saves | TC-03. Profile building is an Ingestion split into ordered Segments, each of which goes through three Steps: read, recognize, save. | The ingestion module and a pg-boss queue on PostgreSQL (ADR-0014). Every Step is persisted as it completes. |
+| 4. If the process fails, it must resume where it left off; percentage and progress of profile building | TC-04. A failed Ingestion resumes from the last completed Step, never from zero, and the Candidate sees a percentage. | A retry walks the Segments, skips the saved ones, and runs only the Steps after the persisted status. The percentage is computed from the persisted Step count, so a fresh process answers the same number. |
+| 5. It is not possible to perform multiple uploads and analyze multiple profiles | TC-05. One active Ingestion per Account, one analysis at a time. | A partial unique index on the active Ingestions of an Account enforces it in the database. |
+| 6. All AI analysis layers must run sequentially; the next one only runs once the previous one has been completed | TC-06. The pipeline is a sequence, and each layer persists its output before the next starts. | ADR-0009. The pipeline state is what tells the frontend which step is available. |
+| 7. Before any AI analysis, we must ensure the use of RAG to optimize token consumption | TC-07. Every layer retrieves the relevant chunks first and passes only those to the LLM, never the full Profile. | pgvector embeddings stored next to the rows they describe, retrieval scoped by Account (ADR-0005). |
+
+## Sign up and sign in
+
+The two bottom lanes of the same diagram are the Account flows, FR-01. There are no passwords: a 6-digit One-Time Code, sent by email, expires 10 minutes after it is sent and is used at most once (ADR-0016).
+
+| Lane | Steps |
+| --- | --- |
+| Sign Up | Email → Send code by e-mail → Create account information → Sign in → Keep Session (12h) |
+| Sign In | Email → Send code by e-mail → Save session → Go to app |
+
+The **Account Data** panel is the Account Information the Candidate gives at sign up: Name, Last name, E-mail, Phone (with country code), Address (optional). It is part of the Account, not of the Profile, and its schema lives in `packages/shared`.
+
+The **Technical Decision** panel, "Use Next Auth + Resend (e-mail)", is ADR-0016: Auth.js runs the One-Time Code flow inside the web app and opens a database Session that expires 12 hours after sign in, and Resend delivers the email. Verifying the first code for an email is what creates the Account.
+
+The screens, copy, tokens, and components of these flows are on [Design: Account](Design-Account).
+
+## The AI pipeline
+
+![AI pipeline: from a Job Description through RAG, LangChain, and the LLM to the five services](design/system/03-ai-pipeline.png)
+
+This diagram is one run of the analysis for one Job Description, read from the top right down the centre. The left column is what each service is asked to do, in the maintainer's words.
+
+### From the Job Description to the LLM
+
+| Box | What it does |
+| --- | --- |
+| Authorization | The run belongs to a signed-in Candidate. Every request carries the Session, and a Candidate can only read and write their own entities. Retrieval is scoped by Account, so nothing crosses from one Candidate to another. |
+| Job Descriptions (User provides) | The Candidate pastes the Job Description (FR-05). It is the Core input of the run. |
+| Saving in DB | The Job Description is stored and embedded in pgvector (ADR-0005). The arrows returning to this box from the left column are each service writing its output back before the next one starts (TC-06). |
+| RAG | Before any analysis, the relevant chunks of the Profile, the Job Description, and previous applications are retrieved from pgvector (TC-07). Only what is retrieved reaches the LLM. |
+| Langchain | Orchestrates the run (ADR-0004). It holds the tools, calls the LLM with the retrieved context, and calls the tools the LLM chooses. |
+| LLM | The language model behind LangChain. Services never reference the provider directly; which provider, and whether it is configurable, is an open question in the requirements. |
+| Call Tools | Each tool wraps one business service. The LLM asks for the tool; the tool runs the service. |
+| Call Services (BL) | The five services of the Business Logic, in the order drawn. |
+
+### The five services
+
+They run top to bottom, one after the other, and each persists its result before the next starts:
+
+| Service | Rule | Requirement |
+| --- | --- | --- |
+| Resume ATS Level | Based on ATS rules, check the Candidate's Resume against that specific Job Description and score it from 0 to 10. Which rule set, and whether it is versioned, is an open question. | FR-07 |
+| Resume Builder | If the ATS score is below 8, help the Candidate create an updated Resume for that Job Description from their Experiences, Projects, and Basic Profile. A score of 8 or more skips this step. | FR-07 |
+| Learning with job applications | Based on the Candidate's previous job applications, define what they should learn to improve their chances of getting hired. The result is stored as Learnings. | FR-08 |
+| Learn with A.I | Based on the list of Learnings, create a fully structured study plan with content to learn. | FR-08 |
+| Apply Helper | Send the Candidate a cover letter for that specific Job Description, together with the Resume and the study plan. | FR-10 |
+
+After the pipeline come the two steps the journey adds on top of it: the mock interview (FR-09) and the preparation summary with success rates (FR-11). What "success rate" means numerically is an open question in the requirements.
+
+## How the diagrams are kept current
+
+The diagrams are drawn by the maintainer in draw.io. The source is `arch/helpmegethired-architecture.drawio` in the repository; this wiki holds the exports under `design/system/`:
+
+| Export | Draws |
+| --- | --- |
+| `design/system/01-system-overview.png` | Backend entities, Core, Business Logic, and the frontend moves |
+| `design/system/02-application-flow.png` | The application flow, the functional requirements, the technical details, and the sign up and sign in lanes |
+| `design/system/03-ai-pipeline.png` | One run of the AI pipeline for a Job Description |
+
+The design changes every time the product does. A change follows the same path as any other change:
+
+1. An issue in the GitHub Project drives it and names what changes in the design and why.
+2. The `.drawio` source is updated in the repository through a pull request, together with the document the change touches: `docs/product/requirements.md` for a flow or a rule, `docs/architecture.md` for how it is built, a new ADR for a decision that supersedes an old one.
+3. The changed diagrams are exported as PNG, pushed to this wiki under `design/system/` with a Conventional Commit that references the issue, and the walkthrough on this page is updated so every new box is explained.
+4. Tasks that depend on the changed part are updated in the same move.
+
+| Diagram version | Issue | What changed |
+| --- | --- | --- |
+| September 2026 | #38 | First publication of the three diagrams with the walkthrough |
 
 ## Pages
 
@@ -8,7 +187,7 @@ The design definitions, screenshots, and guides of [Help Me Get Hired](https://g
 | --- | --- |
 | [Design: Account](Design-Account) | Sign in and sign up: screens, copy, tokens, components by stage, open points |
 
-Design pages are named `Design-<Feature>` with their screenshots under `design/<feature>/`; guides are named `Guide-<Topic>`.
+Design pages are named `Design-<Feature>` with their screenshots under `design/<feature>/`; guides are named `Guide-<Topic>`. The system design exports live under `design/system/`.
 
 ## What never goes here
 
