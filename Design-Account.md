@@ -8,8 +8,7 @@ The visual definition of FR-01. It records the design the way it was made, so a 
 
 | Source | Where | Role |
 | --- | --- | --- |
-| Claude Design project "Help me get hired" | https://claude.ai/design/p/059df9f5-7905-4357-adaa-d56420b65287?file=Auth.dc.html | The editable design. `Auth.dc.html` is the single screen with every state; `support.js` is the tool's runtime. |
-| Reviewed artifact | https://claude.ai/code/artifact/3c2ed389-2d32-4848-a286-fc89eea2fca3 | The same design published for review. |
+| Published design | https://claude.ai/code/artifact/3c2ed389-2d32-4848-a286-fc89eea2fca3 | The design as reviewed: `Auth.dc.html`, a single screen with every state. The editable project stays with the maintainer; only published artifacts are linked here. |
 | System design | `design/account/system-design.png` | The flow, the Account data, and the technical decision, drawn by the maintainer. |
 | This page and `design/account/` | GitHub Wiki | The definition the code is held to. |
 
