@@ -181,6 +181,7 @@ The diagrams are drawn by the maintainer in draw.io. The source is `arch/helpmeg
 | `design/system/01-system-overview.png` | Backend entities, Core, Business Logic, and the frontend moves |
 | `design/system/02-application-flow.png` | The application flow, the functional requirements, the technical details, and the sign up and sign in lanes |
 | `design/system/03-ai-pipeline.png` | One run of the AI pipeline for a Job Description |
+| `design/resume/system-design.png` | The Upload Resume PDF lane: the browser, the API, Redis, the worker, RustFS, PostgreSQL, and the Profile data; embedded on [Design: Resume Upload](Design-Resume-Upload) |
 
 The design changes every time the product does. A change follows the same path as any other change:
 

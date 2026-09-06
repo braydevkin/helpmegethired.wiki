@@ -23,7 +23,9 @@ When the design changes in the tool, the change is announced on the issue that d
 
 ## System design
 
-_The export `design/resume/system-design.png` is added by the maintainer from the draw.io source; the walkthrough below reads the diagram box by box._
+![System design: the upload flow from the browser through the API, Redis, the worker, RustFS, and PostgreSQL, with the Profile data](design/resume/system-design.png)
+
+The walkthrough below reads the diagram box by box.
 
 The maintainer's system design fixes the flow behind the screen. Read left to right:
 
