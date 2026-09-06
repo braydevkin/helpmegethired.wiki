@@ -7,6 +7,7 @@ This page is the main documentation of the project. It publishes the system desi
 - [The system at a glance](#the-system-at-a-glance)
 - [The Candidate journey](#the-candidate-journey)
 - [Sign up and sign in](#sign-up-and-sign-in)
+- [Resume upload and the Profile](#resume-upload-and-the-profile)
 - [The AI pipeline](#the-ai-pipeline)
 - [How the diagrams are kept current](#how-the-diagrams-are-kept-current)
 - [Pages](#pages)
@@ -69,10 +70,10 @@ The journey is strictly ordered. A step becomes available only when the previous
 | Step | What happens | Requirement |
 | --- | --- | --- |
 | 1. Sign Up / Sign In | The Candidate opens a Session with their email and a One-Time Code. | FR-01 |
-| 2. Upload Resume PDF | The Candidate uploads a Resume as PDF. The file is parsed (TC-01). | FR-02 |
+| 2. Upload Resume PDF | The Candidate uploads a Resume as PDF. The file is parsed (TC-01). Screens on [Design: Resume Upload](Design-Resume-Upload). | FR-02 |
 | 3. Paste LinkedIn URL Profile | The Candidate pastes their LinkedIn profile URL and it is read through the LinkedIn API (TC-02). | FR-03 |
 | 4. A.I Profile Analysis | The Profile is built from both sources, by segment through a queue, with visible progress (TC-03, TC-04, TC-05). | FR-04 |
-| 5. Profile Page with strengths and weaknesses | The Candidate sees their Profile and what the analysis found strong and weak. | FR-04 |
+| 5. Profile Page with strengths and weaknesses | The Candidate sees their Profile and what the analysis found strong and weak. The review screen is on [Design: Profile](Design-Profile); strengths and weaknesses arrive with the analysis. | FR-04 |
 | 6. Paste Job Description | The Candidate pastes the Job Description of the position they want. | FR-05 |
 | 7. A.I Analysis comparing with profile | The first analysis compares the Job Description with the Profile. From here on RAG runs before every AI call (TC-07). | FR-06 |
 | 8. A.I Resume Recommendations | The ATS score and, below 8, the rebuilt Resume. | FR-07 |
@@ -126,6 +127,17 @@ The **Account Data** panel is the Account Information the Candidate gives at sig
 The **Technical Decision** panel, "Use Next Auth + Resend (e-mail)", is ADR-0016: Auth.js runs the One-Time Code flow inside the web app and opens a database Session that expires 12 hours after sign in, and Resend delivers the email. Verifying the first code for an email is what creates the Account.
 
 The screens, copy, tokens, and components of these flows are on [Design: Account](Design-Account).
+
+## Resume upload and the Profile
+
+The second and fifth steps of the journey have their own design pages. The Candidate uploads a Resume PDF, watches the Profile being built, and reviews the result before the journey moves on.
+
+| Page | What it defines |
+| --- | --- |
+| [Design: Resume Upload](Design-Resume-Upload) | The upload step: drop zone, the live pipeline with its percentage, the Profile data checklist, the done and failed states, and the maintainer's system design of the upload flow |
+| [Design: Profile](Design-Profile) | The Profile page: completeness, contact, languages, certifications, the review notice for low confidence fields, the experience timeline, projects, and grouped skills |
+
+Behind the pages, the file goes from the browser straight to object storage through a presigned URL, a worker reads it and splits it into Segments, and each Segment becomes one Profile part: the Basic Profile, one Experience, one Education entry, one Project, the Skills, the Languages, the Certifications. Name, e-mail, and phone stay on the Account; they are never written into the Profile. How the pipeline is built is in the repository's architecture document, not here.
 
 ## The AI pipeline
 
@@ -186,6 +198,8 @@ The design changes every time the product does. A change follows the same path a
 | Page | What it holds |
 | --- | --- |
 | [Design: Account](Design-Account) | Sign in and sign up: screens, copy, tokens, components by stage, open points |
+| [Design: Resume Upload](Design-Resume-Upload) | The upload step: states, copy, the pipeline the Candidate sees, tokens, components by stage, open points |
+| [Design: Profile](Design-Profile) | The Profile review page: cards, copy, tokens, components by stage, open points |
 
 Design pages are named `Design-<Feature>` with their screenshots under `design/<feature>/`; guides are named `Guide-<Topic>`. The system design exports live under `design/system/`.
 
