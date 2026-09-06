@@ -34,7 +34,7 @@ The maintainer's system design fixes the flow behind the screen. Read left to ri
 | Create a presigned URL (`POST /uploads`), validate type, size and format | The API records the Uploaded Resume and answers a presigned URL; the browser sends the bytes to object storage directly. | `POST /resumes` and the browser `PUT` (#69, Uploaded Resume task) |
 | API Nest → Redis (BullMQ) → Worker (BL deterministic) | The API queues a job; a separate worker reads the PDF and applies the rule-based parser. No LLM in this phase. | The worker service and the two queues (queue and extraction tasks) |
 | Store job status → Postgres | The Uploaded Resume status and the Ingestion Progress are rows the page polls. | `GET /resumes/:id` (#69) |
-| Get PDF to apply BL → MinIO (Object Store) | The worker streams the PDF from the bucket, extracts the text, and deletes the file. | Extraction task |
+| Get PDF to apply BL → RustFS (Object Store) | The worker streams the PDF from the bucket, extracts the text, and deletes the file. | Extraction task |
 | Store in profile entity → Postgres | Each Segment saves one Profile part. | Profile entities task |
 | Return complete status | The page reaches `done` and offers the Profile page. | #69 |
 | Profile Data panel | First name, last name, e-mail, phone, GitHub, LinkedIn, years of experience, Experiences (company, skills, position), Projects, Certifications, Languages. | See open point 4: identity fields stay on the Account, the rest are Profile parts, plus Education |
@@ -139,10 +139,12 @@ The mock has no failed state. The worker can refuse a file after the upload succ
 | `scanned_pdf` | `This PDF is a scan or an image. We need a text-based PDF: export it again from your editor and try once more.` |
 | `encrypted_pdf` | `This PDF is password-protected. Remove the password and upload it again.` |
 | `corrupt_pdf` | `This file is damaged and cannot be opened. Export it again and try once more.` |
+| `too_large` | `That PDF is over 5 MB. Compress it or remove heavy images.` |
 | `too_many_pages` | `This PDF has more than 20 pages. A résumé of up to 20 pages works best.` |
 | `not_pdf` | `That file is not a PDF. Export your résumé as PDF and try again.` |
 | `upload_incomplete` | `The upload didn't finish. Check your connection and try again.` |
 | `extraction_failed` | `We couldn't read this PDF after several tries. Export it again, or try a different version.` |
+| `profile_build_failed` | `We read your PDF but couldn't build your profile. Upload it again, or try a different version.` |
 
 ### Mobile
 
