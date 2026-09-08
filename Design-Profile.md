@@ -146,6 +146,16 @@ Atomic design (ADR-0015). Reuses the Account and upload step atoms. A component 
 | Templates | Site template with a two-column 1060px content grid that stacks below 900px |
 | Pages | `/journey/profile` (#70) |
 
+As built by #70, three of those names cover more than one place on the screen:
+
+| Named above | Built as | Why |
+| --- | --- | --- |
+| Experience entry, education list entry | One `timeline-entry` molecule (marker, title, period, subtitle, and whatever the section adds below) | Both are the same timeline shape; the section, not the entry, decides what hangs under it |
+| The heading of `Experience`, `Projects`, and `Skills` | One `profile-section` molecule (card, heading, and the count on the right) | The three main-column cards differ only in what they list |
+| The two header buttons | A `profile-actions` molecule | `Confirm profile` posts and needs the pending, failed, and confirmed states beside `Re-upload PDF` |
+
+The 42px secondary button is not built: it exists only for `Edit contact`, which open point 5 hides.
+
 ## Mapping to the product and the stack
 
 | Design | Implementation |
@@ -166,12 +176,12 @@ Each has a proposed default. The task that resolves it either confirms the defau
 
 | # | Point | Proposed default | Resolved in |
 | --- | --- | --- | --- |
-| 1 | Education is a Profile part but the mock has no Education section. | An `Education` card in the main column between `Experience` and `Projects`, in the timeline style: degree as the title, institution in `brand`, period on the right. A fifth stat tile is not added. | #70 |
-| 2 | `Not found in your PDF` under `Address`. The address is optional Account Information typed at sign up, not read from the PDF. | `Not given yet` for a missing address; `Not found in your PDF` stays for GitHub and LinkedIn. | #70 |
-| 3 | What `Confirm profile` does. | `POST /profile/confirm` clears the review flags, records the confirmation time on the Profile, and marks the journey step complete so the LinkedIn step opens. Confirming again is a no-op. | #70, Profile entities task |
-| 4 | The completeness rule. | One point each, over eight: headline, summary, LinkedIn URL, GitHub URL, at least one Experience, at least one Education, at least three Skills, at least one Language. The hint names the missing ones, the two first in the mock's wording. | #70 |
-| 5 | `Edit contact` and in-place editing. No requirement covers editing in this milestone. | Hide `Edit contact` until the Account information edit task exists; Experiences, Projects, and Skills are read-only on this page. | #70 |
-| 6 | The review notice wording is a hand-written sentence in the mock. | `{n} fields need your eyes` (`1 field needs your eyes`), then one clause per flagged field joined with commas: `the dates on “{position}” look ambiguous`, `the company on “{position}” could not be split from the title`, `the degree on “{institution}” is unclear`; ending with `Everything else was extracted with high confidence.` | #70 |
-| 7 | Skill group names. | From the technology dictionary categories: `Languages & runtimes`, `Frameworks & data`, `Infrastructure`, `Other`; empty groups are not rendered. | Parser dictionary task, #70 |
-| 8 | No mobile layout. | Below 900px the grid becomes one column, the sidebar cards first, the header buttons wrap under the headline, and the main padding drops to 20px. | #70 |
-| 9 | The header says `Extracted from {file}` even after a confirm. | Keep it: it names the Uploaded Resume the Profile came from, which is what a re-upload replaces. | #70 |
+| 1 | Education is a Profile part but the mock has no Education section. | An `Education` card in the main column between `Experience` and `Projects`, in the timeline style: degree as the title, institution in `brand`, period on the right. A fifth stat tile is not added. | #70: default confirmed — the `Education` card sits between `Experience` and `Projects` in the timeline style, the degree and the field of study joined with ` · ` as the title, the institution below it in `brand`, the period on the right; no fifth stat tile |
+| 2 | `Not found in your PDF` under `Address`. The address is optional Account Information typed at sign up, not read from the PDF. | `Not given yet` for a missing address; `Not found in your PDF` stays for GitHub and LinkedIn. | #70: default confirmed — `Not given yet` covers every missing piece of Account Information, so a missing phone reads it too; `Not found in your PDF` stays for GitHub and LinkedIn |
+| 3 | What `Confirm profile` does. | `POST /profile/confirm` clears the review flags, records the confirmation time on the Profile, and marks the journey step complete so the LinkedIn step opens. Confirming again is a no-op. | #70: default confirmed — `POST /profile/confirm` records the confirmation and clears the flags. A confirmed Profile shows `Profile confirmed · the LinkedIn step is next` where the button was and keeps `Re-upload PDF`; `/journey` renders the review until the LinkedIn step (FR-03) lands with its own task |
+| 4 | The completeness rule. | One point each, over eight: headline, summary, LinkedIn URL, GitHub URL, at least one Experience, at least one Education, at least three Skills, at least one Language. The hint names the missing ones, the two first in the mock's wording. | #70: default confirmed — the eight points, rounded to a whole percentage; a Profile with all of them reads `Nothing is missing — your Profile has everything the analysis looks for.` |
+| 5 | `Edit contact` and in-place editing. No requirement covers editing in this milestone. | Hide `Edit contact` until the Account information edit task exists; Experiences, Projects, and Skills are read-only on this page. | #70: default confirmed — `Edit contact` is not rendered, and Experiences, Education, Projects and Skills are read-only |
+| 6 | The review notice wording is a hand-written sentence in the mock. | `{n} fields need your eyes` (`1 field needs your eyes`), then one clause per flagged field joined with commas: `the dates on “{position}” look ambiguous`, `the company on “{position}” could not be split from the title`, `the degree on “{institution}” is unclear`; ending with `Everything else was extracted with high confidence.` | #70: default confirmed, with two clauses the Segments can also raise: `your {field} needs a second look` for a Basic Profile field, and `the {field} in your PDF is not the one on your account` for a header the Account disagrees with. In place, the flagged entry ends with `Dates need confirming — the PDF lists only years.` in `warning-value` |
+| 7 | Skill group names. | From the technology dictionary categories: `Languages & runtimes`, `Frameworks & data`, `Infrastructure`, `Other`; empty groups are not rendered. | Parser dictionary task: the four categories; #70: default confirmed — the groups keep the dictionary's own order and an empty one is not rendered |
+| 8 | No mobile layout. | Below 900px the grid becomes one column, the sidebar cards first, the header buttons wrap under the headline, and the main padding drops to 20px. | #70: default confirmed |
+| 9 | The header says `Extracted from {file}` even after a confirm. | Keep it: it names the Uploaded Resume the Profile came from, which is what a re-upload replaces. | #70: default confirmed |
