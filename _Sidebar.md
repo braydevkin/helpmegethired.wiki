@@ -15,4 +15,4 @@
 
 **Guides**
 
-- none yet
+- [Walk the upload API](Guide-Walk-the-upload-API)

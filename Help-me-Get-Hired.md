@@ -201,8 +201,9 @@ The design changes every time the product does. A change follows the same path a
 | [Design: Account](Design-Account) | Sign in and sign up: screens, copy, tokens, components by stage, open points |
 | [Design: Resume Upload](Design-Resume-Upload) | The upload step: states, copy, the pipeline the Candidate sees, tokens, components by stage, open points |
 | [Design: Profile](Design-Profile) | The Profile review page: cards, copy, tokens, components by stage, open points |
+| [Guide: Walk the upload API](Guide-Walk-the-upload-API) | Take a PDF to a confirmed Profile by hand in Swagger UI, one screenshot per step; the Playwright API scenario is its automated twin |
 
-Design pages are named `Design-<Feature>` with their screenshots under `design/<feature>/`; guides are named `Guide-<Topic>`. The system design exports live under `design/system/`.
+Design pages are named `Design-<Feature>` with their screenshots under `design/<feature>/`; guides are named `Guide-<Topic>` with theirs under `guides/<topic>/`. The system design exports live under `design/system/`.
 
 ## What never goes here
 
