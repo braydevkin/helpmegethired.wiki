@@ -139,6 +139,33 @@ The second and fifth steps of the journey have their own design pages. The Candi
 
 Behind the pages, the file goes from the browser straight to object storage through a presigned URL, a worker reads it and splits it into Segments, and each Segment becomes one Profile part: the Basic Profile, one Experience, one Education entry, one Project, the Skills, the Languages, the Certifications. Name, e-mail, and phone stay on the Account; they are never written into the Profile. How the pipeline is built is in the repository's architecture document, not here.
 
+## Profile analysis: the Curation
+
+Between the confirmed Profile and anything to do with a Job Description there is one layer that runs **once per Profile**, and everything after it reads what that layer produced.
+
+![The AI Profile Analysis lane: create curation units, BullMQ, the CurationRunner, schema validation, reconciliation, pgvector embedding](design/ai/system-design.png)
+
+Rule-based extraction gives the Profile structure but not meaning. A line that reads "reduced listing response time from 4s to 400ms by restructuring the queries" carries no dictionary term, yet it is the strongest evidence in the Resume. Deciding where an achievement begins and ends is a judgement, which is what the model is for. Because this runs once and its output is reused by every later analysis, it is the cheapest place in the system to spend tokens.
+
+| Box | What it does |
+| --- | --- |
+| Is user profile completed? | Curation starts at `POST /profile/confirm`. Curating fields the Candidate has not reviewed would anchor Statements in text that is about to be corrected. Not confirmed means no Curation, and the Job Description steps stay locked. |
+| Create Curatorial Units | One Curation Unit per Experience, one per Project, one across everything, and one summary, all written in the same transaction as the confirmation so the work is recorded and progress has a denominator immediately. |
+| BullMQ (profile-curation) | The job is added after the commit, never inside it, with the job id equal to the Curation id so every enqueue is idempotent (ADR-0020). |
+| Worker (CurationRunner) | Model calls take tens of seconds and may retry, so they never run inside an HTTP request. The API process registers no processor. |
+| Deterministic Logics | Career duration with overlapping periods counted once, duration per company and per Project, and the counts of the Profile parts, computed by pure functions and injected into the prompt as facts. The model judges; it never counts years. |
+| Langchain (LLM and Roles) | One call per unit (ADR-0004). Units run three at a time and the summary unit runs last, because it reads what the others produced. |
+| Schema Validation | Every response is validated against a Zod schema in `packages/shared` (ADR-0011) and each Statement's Evidence is resolved against the Profile. A Statement citing a line that does not exist is discarded, which is how a hallucination is caught. |
+| Fail / Store the reason in DB | A timeout, a rate limit, invalid JSON and a truncated response are one event: the call produced no usable output. The reason is stored on the unit row, never on the queue. |
+| Attempt is less than max? | Below the limit the job is retried and the runner resumes from the first unsaved unit. At the limit the Curation fails with a reason the Candidate can read. |
+| Reconciliation | The repeatable job enqueues a queued Curation with no live job and settles one left running by a worker that died, so a Candidate is never locked out by a row nobody will ever finish. |
+| All Unit Saved? / Pgvector embedding | Only when every unit is saved are the Statements embedded, scoped by Account (ADR-0005). A partial Curation never answers a Job Description query with half a Candidate. |
+| New Ingestion | A new Resume supersedes the Curation and deletes its Statements and embeddings in the transaction that replaces the Profile rows. Otherwise the Profile on screen is new while retrieval still answers from the old Resume, silently. |
+
+What is stored is the point of the layer. A **Statement** is a self-contained sentence about the Candidate that reads correctly with nothing around it, carrying **Evidence** — a pointer back to the Experience, Project, or span of text it was drawn from — plus the prompt version and the model version that produced it. The extracted text stays where it is as an auditable fallback and is never read again by a later layer.
+
+The Candidate chooses the provider and the pinned model and supplies their own key; the platform holds no generation key and no balance. The screens are [Design: Choose your AI](Design-Choose-your-AI) and [Design: AI Analysis](Design-AI-Analysis).
+
 ## The AI pipeline
 
 ![AI pipeline: from a Job Description through RAG, LangChain, and the LLM to the five services](design/system/03-ai-pipeline.png)
@@ -152,9 +179,9 @@ This diagram is one run of the analysis for one Job Description, read from the t
 | Authorization | The run belongs to a signed-in Candidate. Every request carries the Session, and a Candidate can only read and write their own entities. Retrieval is scoped by Account, so nothing crosses from one Candidate to another. |
 | Job Descriptions (User provides) | The Candidate pastes the Job Description (FR-05). It is the Core input of the run. |
 | Saving in DB | The Job Description is stored and embedded in pgvector (ADR-0005). The arrows returning to this box from the left column are each service writing its output back before the next one starts (TC-06). |
-| RAG | Before any analysis, the relevant chunks of the Profile, the Job Description, and previous applications are retrieved from pgvector (TC-07). Only what is retrieved reaches the LLM. |
+| RAG | Before any analysis, the relevant Statements, Job Description, and previous applications are retrieved from pgvector (TC-07). Only what is retrieved reaches the LLM. No layer here reopens the Profile or the extracted text: they read the Curation. |
 | Langchain | Orchestrates the run (ADR-0004). It holds the tools, calls the LLM with the retrieved context, and calls the tools the LLM chooses. |
-| LLM | The language model behind LangChain. Services never reference the provider directly; which provider, and whether it is configurable, is an open question in the requirements. |
+| LLM | The language model behind LangChain. Services never reference the provider directly. The Candidate chooses the provider and the pinned model for their Account and supplies their own key; when no key is configured a deterministic fake stands in, which is what lets the local stack and CI run with no credentials. |
 | Call Tools | Each tool wraps one business service. The LLM asks for the tool; the tool runs the service. |
 | Call Services (BL) | The five services of the Business Logic, in the order drawn. |
 
@@ -174,7 +201,7 @@ After the pipeline come the two steps the journey adds on top of it: the mock in
 
 ## How the diagrams are kept current
 
-The diagrams are drawn by the maintainer in draw.io. The source is `arch/helpmegethired-architecture.drawio` in the repository; this wiki holds the exports under `design/system/`:
+The diagrams are drawn by the maintainer in draw.io. The source is `arch/hgh.drawio` in the repository; this wiki holds the exports under `design/system/` and, for a single step's lane, next to that step's design page:
 
 | Export | Draws |
 | --- | --- |
@@ -182,6 +209,7 @@ The diagrams are drawn by the maintainer in draw.io. The source is `arch/helpmeg
 | `design/system/02-application-flow.png` | The application flow, the functional requirements, the technical details, and the sign up and sign in lanes |
 | `design/system/03-ai-pipeline.png` | One run of the AI pipeline for a Job Description |
 | `design/resume/system-design.png` | The Upload Resume PDF lane: the browser, the API, Redis, the worker, RustFS, PostgreSQL, and the Profile data; embedded on [Design: Resume Upload](Design-Resume-Upload) |
+| `design/ai/system-design.png` | The AI Profile Analysis lane: the Curation Units, the queue, the CurationRunner, schema validation, reconciliation, and the pgvector embedding; embedded above and on [Design: AI Analysis](Design-AI-Analysis) |
 
 The design changes every time the product does. A change follows the same path as any other change:
 
@@ -193,6 +221,7 @@ The design changes every time the product does. A change follows the same path a
 | Diagram version | Issue | What changed |
 | --- | --- | --- |
 | September 2026 | #38 | First publication of the three diagrams with the walkthrough |
+| September 2026 | #125 | The AI Profile Analysis lane added, the drawio source renamed to `arch/hgh.drawio`, and the AI pipeline walkthrough rewritten to start from Statements |
 
 ## Pages
 
@@ -201,6 +230,8 @@ The design changes every time the product does. A change follows the same path a
 | [Design: Account](Design-Account) | Sign in and sign up: screens, copy, tokens, components by stage, open points |
 | [Design: Resume Upload](Design-Resume-Upload) | The upload step: states, copy, the pipeline the Candidate sees, tokens, components by stage, open points |
 | [Design: Profile](Design-Profile) | The Profile review page: cards, copy, tokens, components by stage, open points |
+| [Design: Choose your AI](Design-Choose-your-AI) | The provider and key step: providers, the pinned model, the index, the key, what is deliberately absent, open points |
+| [Design: AI Analysis](Design-AI-Analysis) | The Curation as the Candidate sees it: the gate, running, failed and completed states, the Statements with their Evidence, open points |
 | [Guide: Walk the upload API](Guide-Walk-the-upload-API) | Take a PDF to a confirmed Profile by hand in Swagger UI, one screenshot per step; the Playwright API scenario is its automated twin |
 
 Design pages are named `Design-<Feature>` with their screenshots under `design/<feature>/`; guides are named `Guide-<Topic>` with theirs under `guides/<topic>/`. The system design exports live under `design/system/`.
