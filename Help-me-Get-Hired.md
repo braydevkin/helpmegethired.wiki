@@ -1,6 +1,6 @@
 # Help Me Get Hired
 
-Help Me Get Hired is a community platform that helps a Candidate prepare for one specific selection process. The Candidate builds a Profile from their Resume and LinkedIn data, pastes a Job Description, and the platform runs a sequence of AI analyses whose reasoning stays visible: an ATS score, a rebuilt Resume when the score is low, what to learn and a study plan, a cover letter, a mock interview, and a preparation summary. Every step is teachable: the Candidate sees why a recommendation was made, not only what it is.
+Help Me Get Hired is a community platform that helps a Candidate prepare for one specific selection process. The Candidate chooses a Model and supplies their own Model Key, builds a Profile from their Resume, and has it curated into Statements that each show the evidence behind them. They then paste a Job Description, and the platform runs a sequence of AI analyses whose reasoning stays visible: an ATS score, a rebuilt Resume when the score is low, what to learn and a study plan, a cover letter, a mock interview, and a preparation summary. Every step is teachable: the Candidate sees why a recommendation was made, not only what it is.
 
 This page is the main documentation of the project. It publishes the system design as the maintainer draws it and walks through every part of it. The repository holds what the code is held to: the glossary ([CONTEXT.md](https://github.com/braydevkin/helpmegethired/blob/develop/CONTEXT.md)), the [product vision](https://github.com/braydevkin/helpmegethired/blob/develop/docs/product/vision.md) and [requirements](https://github.com/braydevkin/helpmegethired/blob/develop/docs/product/requirements.md), the [architecture](https://github.com/braydevkin/helpmegethired/blob/develop/docs/architecture.md), the [Architecture Decision Records](https://github.com/braydevkin/helpmegethired/blob/develop/docs/adr/README.md), the [workflow](https://github.com/braydevkin/helpmegethired/blob/develop/docs/workflow.md), and the release notes. The walkthrough below points at those documents wherever a box in a diagram is specified there, so the diagrams and the repository always say the same thing.
 
@@ -31,13 +31,13 @@ The backend stores six entities. Each "Store" arrow in the diagram is a table in
 | Entity in the diagram | Term | What it holds | Requirement |
 | --- | --- | --- | --- |
 | Account | Account | The identity of a Candidate: a verified email plus the Account Information (name, last name, phone with country code, optional address). | FR-01 |
-| Basic Profile | Basic Profile | The profile-level facts: full name, headline, summary, location, LinkedIn URL. A part of the Profile. | FR-04 |
+| Basic Profile | Basic Profile | The profile-level facts: headline, summary, LinkedIn URL, GitHub URL. A part of the Profile; name, e-mail, and phone belong to the Account. | FR-04 |
 | Experiences | Experience | One position each in the Candidate's work history: company, role, period, description, skills. | FR-04 |
 | Projects | Project | Personal or professional work the Candidate can point to: name, description, link, skills. | FR-04 |
 | Job Descriptions | Job Description (not yet in the glossary; arrives with its task) | The text of the position the Candidate is preparing for, stored per Account and embedded for retrieval. | FR-05 |
 | Learnings | Learning (not yet in the glossary; arrives with its task) | What the Candidate should learn, accumulated across applications, and the study plans built from them. | FR-08 |
 
-Basic Profile, Experiences, and Projects together are the Profile. They are not typed in by the Candidate: they are built from the uploaded Resume PDF and the LinkedIn profile by the ingestion described under [The Candidate journey](#the-candidate-journey).
+Basic Profile, Experiences, and Projects together are the Profile. They are not typed in by the Candidate: they are built from the uploaded Resume PDF alone, read by the Candidate's Model and verified by rules, by the ingestion described under [The Candidate journey](#the-candidate-journey).
 
 ### Core and the Get arrows
 
@@ -70,29 +70,30 @@ The journey is strictly ordered. A step becomes available only when the previous
 | Step | What happens | Requirement |
 | --- | --- | --- |
 | 1. Sign Up / Sign In | The Candidate opens a Session with their email and a One-Time Code. | FR-01 |
-| 2. Upload Resume PDF | The Candidate uploads a Resume as PDF. The file is parsed (TC-01). Screens on [Design: Resume Upload](Design-Resume-Upload). | FR-02 |
-| 3. Paste LinkedIn URL Profile | The Candidate pastes their LinkedIn profile URL and it is read through the LinkedIn API (TC-02). | FR-03 |
-| 4. A.I Profile Analysis | The Profile is built from both sources, by segment through a queue, with visible progress (TC-03, TC-04, TC-05). | FR-04 |
-| 5. Profile Page with strengths and weaknesses | The Candidate sees their Profile and what the analysis found strong and weak. The review screen is on [Design: Profile](Design-Profile); strengths and weaknesses arrive with the analysis. | FR-04 |
-| 6. Paste Job Description | The Candidate pastes the Job Description of the position they want. | FR-05 |
-| 7. A.I Analysis comparing with profile | The first analysis compares the Job Description with the Profile. From here on RAG runs before every AI call (TC-07). | FR-06 |
-| 8. A.I Resume Recommendations | The ATS score and, below 8, the rebuilt Resume. | FR-07 |
-| 9. A.I Study Recommendations | The learnings and the structured study plan. | FR-08 |
-| 10. A.I Mock Interview | An interview for the target role. | FR-09 |
-| 11. Preparation summary with all success rates | A summary across every step with its success rates. | FR-11 |
+| 2. Choose the Model and supply the Model Key | The Candidate chooses the pinned Model and stores their own Model Key, on [Design: Choose your AI](Design-Choose-your-AI). It comes before the upload because the Candidate's Model reads the Resume, and an upload is refused while no usable key is stored. The diagram draws this box after Confirm Profile; the [requirements](https://github.com/braydevkin/helpmegethired/blob/develop/docs/product/requirements.md) place it before the upload since #182, and the requirements win. | FR-12 |
+| 3. Upload Resume PDF | The Candidate uploads a Resume as PDF and its text is extracted once and kept (TC-01). The Profile is built from that text by segment through a queue, with visible progress (TC-03, TC-04, TC-05): the Candidate's Model reads each part and rules verify what it read. Screens on [Design: Resume Upload](Design-Resume-Upload). | FR-02, FR-04 |
+| 4. Confirm Profile | The Candidate reviews the Profile, corrects what the recognition got wrong, and confirms it. The review screen is on [Design: Profile](Design-Profile). | FR-04 |
+| 5. Profile Curation | Starts once the Profile is confirmed and a Model Key is stored, whichever comes last (ADR-0024). The confirmed Profile is read once into Statements, each with its Evidence; see [Profile analysis: the Curation](#profile-analysis-the-curation). | FR-12 |
+| 6. Profile analysis with the evidence behind it | The Candidate reads the Statements with the Evidence behind them and accepts or rejects each one. A rejected Statement is never retrieved. Screens on [Design: AI Analysis](Design-AI-Analysis). | FR-12 |
+| 7. Paste Job Description | The Candidate pastes the Job Description of the position they want. It stays locked until a Curation has completed. | FR-05 |
+| 8. A.I Analysis comparing with profile: strengths and weaknesses for that role | The first analysis compares the Job Description with the Candidate's Statements, never the Profile (TC-08). Strengths and weaknesses are produced here, per Job Description, because a weakness is only a fact when something specific is missing for something specific. From here on RAG runs before every AI call (TC-07). | FR-06 |
+| 9. A.I Resume Recommendations | The ATS score and, below 8, the rebuilt Resume. | FR-07 |
+| 10. A.I Study Recommendations | The learnings and the structured study plan. | FR-08 |
+| 11. A.I Mock Interview | An interview for the target role. | FR-09 |
+| 12. Preparation summary with all success rates | A summary across every step with its success rates. | FR-11 |
 
 The Apply Helper (FR-10) is not a separate screen in the lane: its cover letter is produced by the pipeline between the study plan and the mock interview and delivered with the Resume and the study plan.
 
 ### Functional requirements
 
-The blue panel lists the nine functional requirements as the maintainer wrote them. The repository's [requirements](https://github.com/braydevkin/helpmegethired/blob/develop/docs/product/requirements.md) split them into eleven, so the ATS score and the resume rebuild, the learnings and the study plan, the apply helper, and the summary each have an identifier a task can point at:
+The blue panel lists the nine functional requirements as the maintainer wrote them. The repository's [requirements](https://github.com/braydevkin/helpmegethired/blob/develop/docs/product/requirements.md) number them FR-01 to FR-12, so the ATS score and the resume rebuild, the learnings and the study plan, the apply helper, the summary, and Profile Curation each have an identifier a task can point at. FR-03, reading LinkedIn, was removed by #104: the Profile is built from the Resume alone.
 
 | Panel | Requirement identifiers |
 | --- | --- |
 | 1. Account Register | FR-01 |
 | 2. Upload Resume PDF | FR-02 |
-| 3. Read LinkedIn Profile | FR-03 |
-| 4. Build Profile | FR-04 |
+| 3. Build Profile | FR-04 |
+| 4. Profile Curation | FR-12 |
 | 5. Paste Job Description | FR-05 |
 | 6. A.I Analysis | FR-06 |
 | 7. A.I Recommendations for resume | FR-07, FR-10 |
@@ -101,17 +102,18 @@ The blue panel lists the nine functional requirements as the maintainer wrote th
 
 ### Technical details
 
-The green panel is the list of technical constraints. They are product decisions, so every implementation honours them; the repository numbers them TC-01 to TC-07 and the architecture records how each one is built:
+The green panel is the list of technical constraints. They are product decisions, so every implementation honours them; the repository numbers them TC-01 to TC-09, with TC-02, reading LinkedIn through an API, removed by #104, and the architecture records how each one is built:
 
 | Panel | Constraint | How it is built |
 | --- | --- | --- |
-| 1. Reading files | TC-01. The Resume is a PDF that must be parsed. | A segment processor of the ingestion reads the PDF. |
-| 2. Reading LinkedIn via API | TC-02. The LinkedIn profile is read through an API. | A segment processor of the ingestion reads LinkedIn. Which API and the fallback are an open question in the requirements. |
-| 3. Profile building by segment; queues, reads, recognizes, and saves | TC-03. Profile building is an Ingestion split into ordered Segments, each of which goes through three Steps: read, recognize, save. | The ingestion module and a pg-boss queue on PostgreSQL (ADR-0014). Every Step is persisted as it completes. |
-| 4. If the process fails, it must resume where it left off; percentage and progress of profile building | TC-04. A failed Ingestion resumes from the last completed Step, never from zero, and the Candidate sees a percentage. | A retry walks the Segments, skips the saved ones, and runs only the Steps after the persisted status. The percentage is computed from the persisted Step count, so a fresh process answers the same number. |
-| 5. It is not possible to perform multiple uploads and analyze multiple profiles | TC-05. One active Ingestion per Account, one analysis at a time. | A partial unique index on the active Ingestions of an Account enforces it in the database. |
-| 6. All AI analysis layers must run sequentially; the next one only runs once the previous one has been completed | TC-06. The pipeline is a sequence, and each layer persists its output before the next starts. | ADR-0009. The pipeline state is what tells the frontend which step is available. |
-| 7. Before any AI analysis, we must ensure the use of RAG to optimize token consumption | TC-07. Every layer retrieves the relevant chunks first and passes only those to the LLM, never the full Profile. | pgvector embeddings stored next to the rows they describe, retrieval scoped by Account (ADR-0005). |
+| 1. Reading files | TC-01. The Resume is a PDF whose text is extracted once and kept. | A segment processor of the ingestion reads the PDF. The Candidate's Model reads the stored text, and rules keep only what the text says (#182). |
+| 2. Profile building by segment; queues, reads, recognizes, and saves | TC-03. Profile building is an Ingestion split into ordered Segments, each of which goes through three Steps: read, recognize, save. | The ingestion module and a pg-boss queue on PostgreSQL (ADR-0014). Every Step is persisted as it completes. |
+| 3. If the process fails, it must resume where it left off; percentage and progress of profile building | TC-04. A failed Ingestion resumes from the last completed Step, never from zero, and the Candidate sees a percentage. | A retry walks the Segments, skips the saved ones, and runs only the Steps after the persisted status. The percentage is computed from the persisted Step count, so a fresh process answers the same number. |
+| 4. It is not possible to perform multiple uploads and analyze multiple profiles | TC-05. One active Ingestion per Account, one analysis at a time. | A partial unique index on the active Ingestions of an Account enforces it in the database, and one on the active Curations does the same for Profile Curation. |
+| 5. All AI analysis layers must run sequentially; the next one only runs once the previous one has been completed | TC-06. The pipeline is a sequence, and each layer persists its output before the next starts. | ADR-0009. The pipeline state is what tells the frontend which step is available. |
+| 6. Before any AI analysis, we must ensure the use of RAG to optimize token consumption | TC-07. Every layer retrieves the relevant Statements first and passes only those to the LLM, never the full Profile. | pgvector embeddings of the Statements, retrieval scoped by Account, rejected Statements left out (ADR-0005, ADR-0024). |
+| 7. Every AI analysis after Profile Curation reads Statements, never the Profile or the extracted text | TC-08. Statements are the only view of the Candidate a later layer gets. | ADR-0024. The extracted text stays as an auditable fallback and is never read again by a later layer. |
+| 8. The Candidate supplies their own Model Key for generation; the platform embeds on its own key | TC-09. The platform holds no generation key and no balance; embeddings are its only AI spend. | ADR-0023. The key is stored per Account and chosen on [Design: Choose your AI](Design-Choose-your-AI). |
 
 ## Sign up and sign in
 
@@ -130,14 +132,14 @@ The screens, copy, tokens, and components of these flows are on [Design: Account
 
 ## Resume upload and the Profile
 
-The second and fifth steps of the journey have their own design pages. The Candidate uploads a Resume PDF, watches the Profile being built, and reviews the result before the journey moves on.
+The upload and the Profile review steps of the journey have their own design pages. The Candidate uploads a Resume PDF, watches the Profile being built, and reviews the result before the journey moves on.
 
 | Page | What it defines |
 | --- | --- |
 | [Design: Resume Upload](Design-Resume-Upload) | The upload step: drop zone, the live pipeline with its percentage, the Profile data checklist, the done and failed states, and the maintainer's system design of the upload flow |
 | [Design: Profile](Design-Profile) | The Profile page: completeness, contact, languages, certifications, the review notice for low confidence fields, the experience timeline, projects, and grouped skills |
 
-Behind the pages, the file goes from the browser straight to object storage through a presigned URL, a worker reads it and splits it into Segments, and each Segment becomes one Profile part: the Basic Profile, one Experience, one Education entry, one Project, the Skills, the Languages, the Certifications. Name, e-mail, and phone stay on the Account; they are never written into the Profile. How the pipeline is built is in the repository's architecture document, not here.
+Behind the pages, the file goes from the browser straight to object storage through a presigned URL, a worker reads it and splits it into Segments, the Candidate's Model reads each Segment and rules keep only what the text says, and each Segment becomes one Profile part: the Basic Profile, one Experience, one Education entry, one Project, the Skills, the Languages, the Certifications. Name, e-mail, and phone stay on the Account; they are never written into the Profile. How the pipeline is built is in the repository's architecture document, not here.
 
 ## Profile analysis: the Curation
 
@@ -149,11 +151,11 @@ Rule-based extraction gives the Profile structure but not meaning. A line that r
 
 | Box | What it does |
 | --- | --- |
-| Is user profile completed? | Curation starts at `POST /profile/confirm`. Curating fields the Candidate has not reviewed would anchor Statements in text that is about to be corrected. Not confirmed means no Curation, and the Job Description steps stay locked. |
-| Create Curatorial Units | One Curation Unit per Experience, one per Project, one across everything, and one summary, all written in the same transaction as the confirmation so the work is recorded and progress has a denominator immediately. |
+| Profile confirmed and Model Key stored? | Curation starts once the Profile is confirmed and a Model Key is stored, whichever comes last (ADR-0024). Curating fields the Candidate has not reviewed would anchor Statements in text that is about to be corrected, and without a key there is no Model to read with. Otherwise there is no Curation yet, and the Job Description steps stay locked. |
+| Create Curation Units | One Curation Unit per Experience, one per Project, one across everything, and one summary, all written in the transaction that completes the trigger, the confirmation or the stored key, so the work is recorded and progress has a denominator immediately. |
 | BullMQ (profile-curation) | The job is added after the commit, never inside it, with the job id equal to the Curation id so every enqueue is idempotent (ADR-0020). |
 | Worker (CurationRunner) | Model calls take tens of seconds and may retry, so they never run inside an HTTP request. The API process registers no processor. |
-| Deterministic Logics | Career duration with overlapping periods counted once, duration per company and per Project, and the counts of the Profile parts, computed by pure functions and injected into the prompt as facts. The model judges; it never counts years. |
+| Deterministic Logics | Career duration with overlapping periods counted once, duration per company, and the counts of the Profile parts, computed by pure functions and injected into the prompt as facts. The model judges; it never counts years. |
 | Langchain (LLM and Roles) | One call per unit (ADR-0004). Units run three at a time and the summary unit runs last, because it reads what the others produced. |
 | Schema Validation | Every response is validated against a Zod schema in `packages/shared` (ADR-0011) and each Statement's Evidence is resolved against the Profile. A Statement citing a line that does not exist is discarded, which is how a hallucination is caught. |
 | Fail / Store the reason in DB | A timeout, a rate limit, invalid JSON and a truncated response are one event: the call produced no usable output. The reason is stored on the unit row, never on the queue. |
@@ -181,7 +183,7 @@ This diagram is one run of the analysis for one Job Description, read from the t
 | Saving in DB | The Job Description is stored and embedded in pgvector (ADR-0005). The arrows returning to this box from the left column are each service writing its output back before the next one starts (TC-06). |
 | RAG | Before any analysis, the relevant Statements, Job Description, and previous applications are retrieved from pgvector (TC-07). Only what is retrieved reaches the LLM. No layer here reopens the Profile or the extracted text: they read the Curation. |
 | Langchain | Orchestrates the run (ADR-0004). It holds the tools, calls the LLM with the retrieved context, and calls the tools the LLM chooses. |
-| LLM | The language model behind LangChain. Services never reference the provider directly. The Candidate chooses the provider and the pinned model for their Account and supplies their own key; when no key is configured a deterministic fake stands in, which is what lets the local stack and CI run with no credentials. |
+| LLM | The language model behind LangChain. Services never reference the provider directly. The Candidate chooses the provider and the pinned model for their Account and supplies their own key. The local stack and CI select a deterministic fake by platform configuration, which is what lets them run with no credentials. |
 | Call Tools | Each tool wraps one business service. The LLM asks for the tool; the tool runs the service. |
 | Call Services (BL) | The five services of the Business Logic, in the order drawn. |
 
@@ -222,6 +224,7 @@ The design changes every time the product does. A change follows the same path a
 | --- | --- | --- |
 | September 2026 | #38 | First publication of the three diagrams with the walkthrough |
 | September 2026 | #125 | The AI Profile Analysis lane added, the drawio source renamed to `arch/hgh.drawio`, and the AI pipeline walkthrough rewritten to start from Statements |
+| September 2026 | #125 | `02-application-flow.png` and `03-ai-pipeline.png` re-exported from `arch/hgh.drawio`: the journey without LinkedIn, with the Model Key, Profile Curation, and the Statements, and the functional requirements and technical details panels that follow them |
 
 ## Pages
 
