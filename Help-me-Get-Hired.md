@@ -8,6 +8,8 @@ This page is the main documentation of the project. It publishes the system desi
 - [The Candidate journey](#the-candidate-journey)
 - [Sign up and sign in](#sign-up-and-sign-in)
 - [Resume upload and the Profile](#resume-upload-and-the-profile)
+- [Profile analysis: the Curation](#profile-analysis-the-curation)
+- [The Job Analysis](#the-job-analysis)
 - [The AI pipeline](#the-ai-pipeline)
 - [How the diagrams are kept current](#how-the-diagrams-are-kept-current)
 - [Pages](#pages)
@@ -70,19 +72,19 @@ The journey is strictly ordered. A step becomes available only when the previous
 | Step | What happens | Requirement |
 | --- | --- | --- |
 | 1. Sign Up / Sign In | The Candidate opens a Session with their email and a One-Time Code. | FR-01 |
-| 2. Choose the Model and supply the Model Key | The Candidate chooses the pinned Model and stores their own Model Key, on [Design: Choose your AI](Design-Choose-your-AI). It comes before the upload because the Candidate's Model reads the Resume, and an upload is refused while no usable key is stored. The diagram draws this box after Confirm Profile; the [requirements](https://github.com/braydevkin/helpmegethired/blob/develop/docs/product/requirements.md) place it before the upload since #182, and the requirements win. | FR-12 |
+| 2. Choose the Model and supply the Model Key | The Candidate chooses the pinned Model and stores their own Model Key, on [Design: Choose your AI](Design-Choose-your-AI). It comes before the upload because the Candidate's Model reads the Resume, and an upload is refused while no usable key is stored. It has come before the upload since #182, as the [requirements](https://github.com/braydevkin/helpmegethired/blob/develop/docs/product/requirements.md) order it. | FR-12 |
 | 3. Upload Resume PDF | The Candidate uploads a Resume as PDF and its text is extracted once and kept (TC-01). The Profile is built from that text by segment through a queue, with visible progress (TC-03, TC-04, TC-05): the Candidate's Model reads each part and rules verify what it read. Screens on [Design: Resume Upload](Design-Resume-Upload). | FR-02, FR-04 |
 | 4. Confirm Profile | The Candidate reviews the Profile, corrects what the recognition got wrong, and confirms it. The review screen is on [Design: Profile](Design-Profile). | FR-04 |
 | 5. Profile Curation | Starts once the Profile is confirmed and a Model Key is stored, whichever comes last (ADR-0024). The confirmed Profile is read once into Statements, each with its Evidence; see [Profile analysis: the Curation](#profile-analysis-the-curation). | FR-12 |
 | 6. Profile analysis with the evidence behind it | The Candidate reads the Statements with the Evidence behind them and accepts or rejects each one. A rejected Statement is never retrieved. Screens on [Design: AI Analysis](Design-AI-Analysis). | FR-12 |
 | 7. Paste Job Description | The Candidate pastes the Job Description of the position they want. It stays locked until a Curation has completed. | FR-05 |
-| 8. A.I Analysis comparing with profile: strengths and weaknesses for that role | The first analysis compares the Job Description with the Candidate's Statements, never the Profile (TC-08). Strengths and weaknesses are produced here, per Job Description, because a weakness is only a fact when something specific is missing for something specific. From here on RAG runs before every AI call (TC-07). | FR-06 |
-| 9. A.I Resume Recommendations | The ATS score and, below 8, the rebuilt Resume. | FR-07 |
+| 8. A.I ATS | The Job Analysis of that Job Description: the Candidate's Statements and Facts are matched to its Requirements, never the Profile (TC-08), which gives the Strengths and Weaknesses, and the ATS Score follows from them by rules. Strengths and Weaknesses are per Job Description because a Weakness is only a fact when something specific is missing for something specific. See [The Job Analysis](#the-job-analysis). | FR-06, FR-07 |
+| 9. A.I Resume Recommendations | Below 8, the Rebuilt Resume, where every sentence cites a Statement or a Fact. | FR-07 |
 | 10. A.I Study Recommendations | The learnings and the structured study plan. | FR-08 |
 | 11. A.I Mock Interview | An interview for the target role. | FR-09 |
 | 12. Preparation summary with all success rates | A summary across every step with its success rates. | FR-11 |
 
-The Apply Helper (FR-10) is not a separate screen in the lane: its cover letter is produced by the pipeline between the study plan and the mock interview and delivered with the Resume and the study plan.
+The dashed group around steps 8 to 10 is one sequence of AI analyses started by the pasted Job Description: each step starts only after the one before it completed (TC-06). The Apply Helper (FR-10) is not a separate screen in the lane: its cover letter is produced by the pipeline between the study plan and the mock interview and delivered with the Resume and the study plan.
 
 ### Functional requirements
 
@@ -168,7 +170,37 @@ What is stored is the point of the layer. A **Statement** is a self-contained se
 
 The Candidate chooses the provider and the pinned model and supplies their own key; the platform holds no generation key and no balance. The screens are [Design: Choose your AI](Design-Choose-your-AI) and [Design: AI Analysis](Design-AI-Analysis).
 
+## The Job Analysis
+
+A Job Analysis is one run of the analysis of one Job Description against the Candidate's current Curation. It is made of three Layers that run strictly in order, each persisting its output before the next starts: Requirement Match, the ATS Score, and the Resume Builder. The decisions behind it are in the ADR of #195.
+
+![The Job Description lane: the queue, the Job Analysis runner, retrieval over Statements and Facts, the three Layers, citation and schema checks, reconciliation](design/system/04-job-description-lane.png)
+
+| Box | What it does |
+| --- | --- |
+| Job Description | The Candidate pastes the text of the position (FR-05). It is kept as pasted and never updated, and the same text pasted twice by one Account is one Job Description. It stays locked until a Curation has completed. |
+| BullMQ (job-analysis) | Starting a Job Analysis records it and its three Layers in one transaction, then adds one job whose id is the Job Analysis id, after the commit (ADR-0020). One Job Analysis per Account runs at a time, and none starts while an Ingestion or a Curation is active (TC-05). |
+| Worker (Job Analysis runner) | Model calls take tens of seconds and may retry, so they run on the worker, never inside an HTTP request. |
+| Langchain | Orchestrates each Model call (ADR-0004) on the Candidate's own Model Key (ADR-0023). |
+| Get Statements and Facts | A Job Analysis reads the Candidate through the Curation only: Statements, each with its Evidence, and Facts, recorded by code when the Curation completes (years of experience, each Education, Certification, Language and Skill). Never the Profile or the extracted text (TC-08). |
+| Run the Layers in order / RAG over Statements + Facts | Before a Model call, the Statements closest to what the Layer needs are retrieved, from the current Curation only, never a rejected one, and always filtered by Account (TC-07). |
+| 1. Requirement Match | The Model reads the Job Description into Requirements, each required or preferred and quoted from it, and matches them to the Statements and Facts. A Match cites the Statement or Fact it rests on; a Requirement with no Match is a Weakness, one with a Match a Strength (FR-06). |
+| 2. ATS Score | A number from 0 to 10, calculated by a versioned rule set from the Strengths and Weaknesses, with no Model call: a required Requirement weighs twice a preferred one (FR-07). |
+| 3. Resume Builder | Runs only when the ATS Score is below 8, otherwise it is skipped and the Job Analysis still completes. It writes a Rebuilt Resume in which every sentence cites a Statement or a Fact, and a Weakness is never claimed (FR-07). |
+| Citation check / Schema Validation | Every response is validated against a Zod schema in `packages/shared` (ADR-0011), and anything citing a Statement or Fact the Layer was not given is dropped, which is how a hallucination is caught. |
+| Copy the cited Statements and Facts / Store each Layer output | Each Layer persists its output with a copy of every Statement and Fact it cites, so a Job Analysis stays readable after a new Resume replaces the Curation it read. |
+| Fail / Store the reason in DB / Attempt is less than max? | A failed Layer is retried and the runner resumes at the first unfinished Layer, never from zero. At the limit the Job Analysis fails with a reason the Candidate can read. |
+| Reconciliation | The existing repeatable job re-enqueues a queued Job Analysis with no live job and settles one left running by a worker that died. |
+
+There is no cache of earlier answers. A Job Analysis of the same Job Description is allowed again only when something it read has changed since the newest completed one: the Curation, a Statement review, the Model Choice, a prompt version, or the ATS rule set version.
+
+The detailed drawing, `arch/job-analysis-pipeline.drawio`, shows the same run with every start refusal, the Layer execution cycle, the states, and the tables:
+
+![The Job Analysis pipeline: frontend, API start gates, the queue and reconciliation, the worker, the three Layers, their execution cycle, and the data](design/system/05-job-analysis-pipeline.png)
+
 ## The AI pipeline
+
+The first two services below, Resume ATS Level and Resume Builder, are drawn in detail by the Job Description lane in [The Job Analysis](#the-job-analysis). Where this overview and the lane differ, the lane is what the ADR of #195 settles.
 
 ![AI pipeline: from a Job Description through RAG, LangChain, and the LLM to the five services](design/system/03-ai-pipeline.png)
 
@@ -203,13 +235,15 @@ After the pipeline come the two steps the journey adds on top of it: the mock in
 
 ## How the diagrams are kept current
 
-The diagrams are drawn by the maintainer in draw.io. The source is `arch/hgh.drawio` in the repository; this wiki holds the exports under `design/system/` and, for a single step's lane, next to that step's design page:
+The diagrams are drawn by the maintainer in draw.io. The source is `arch/hgh.drawio` in the repository, with the Job Analysis drawn in detail in `arch/job-analysis-pipeline.drawio`; this wiki holds the exports under `design/system/` and, for a single step's lane, next to that step's design page:
 
 | Export | Draws |
 | --- | --- |
 | `design/system/01-system-overview.png` | Backend entities, Core, Business Logic, and the frontend moves |
 | `design/system/02-application-flow.png` | The application flow, the functional requirements, the technical details, and the sign up and sign in lanes |
 | `design/system/03-ai-pipeline.png` | One run of the AI pipeline for a Job Description |
+| `design/system/04-job-description-lane.png` | The Job Description lane: the queue, the Job Analysis runner, the three Layers, the checks, and reconciliation |
+| `design/system/05-job-analysis-pipeline.png` | The whole of `arch/job-analysis-pipeline.drawio`: the start gates, the Layer execution cycle, the states, and the tables |
 | `design/resume/system-design.png` | The Upload Resume PDF lane: the browser, the API, Redis, the worker, RustFS, PostgreSQL, and the Profile data; embedded on [Design: Resume Upload](Design-Resume-Upload) |
 | `design/ai/system-design.png` | The AI Profile Analysis lane: the Curation Units, the queue, the CurationRunner, schema validation, reconciliation, and the pgvector embedding; embedded above and on [Design: AI Analysis](Design-AI-Analysis) |
 
@@ -225,6 +259,7 @@ The design changes every time the product does. A change follows the same path a
 | September 2026 | #38 | First publication of the three diagrams with the walkthrough |
 | September 2026 | #125 | The AI Profile Analysis lane added, the drawio source renamed to `arch/hgh.drawio`, and the AI pipeline walkthrough rewritten to start from Statements |
 | September 2026 | #125 | `02-application-flow.png` and `03-ai-pipeline.png` re-exported from `arch/hgh.drawio`: the journey without LinkedIn, with the Model Key, Profile Curation, and the Statements, and the functional requirements and technical details panels that follow them |
+| September 2026 | #192 | `02-application-flow.png` re-exported with the Model Key before the upload and the A.I ATS step; the Job Description lane (`04`) and the Job Analysis pipeline (`05`) added, both drawn to the ADR of #195 |
 
 ## Pages
 
