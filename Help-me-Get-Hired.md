@@ -172,7 +172,7 @@ The Candidate chooses the provider and the pinned model and supplies their own k
 
 ## The Job Analysis
 
-A Job Analysis is one run of the analysis of one Job Description against the Candidate's current Curation. It is made of three Layers that run strictly in order, each persisting its output before the next starts: Requirement Match, the ATS Score, and the Resume Builder. The decisions behind it are in the ADR of #195.
+A Job Analysis is one run of the analysis of one Job Description against the Candidate's current Curation. It is made of three Layers that run strictly in order, each persisting its output before the next starts: Requirement Match, the ATS Score, and the Resume Builder. The decisions behind it are in the ADR of #195. How it reads for the Candidate is on [Design: Job Analysis](Design-Job-Analysis).
 
 ![The Job Description lane: the queue, the Job Analysis runner, retrieval over Statements and Facts, the three Layers, citation and schema checks, reconciliation](design/system/04-job-description-lane.png)
 
@@ -270,6 +270,7 @@ The design changes every time the product does. A change follows the same path a
 | [Design: Profile](Design-Profile) | The Profile review page: cards, copy, tokens, components by stage, open points |
 | [Design: Choose your AI](Design-Choose-your-AI) | The provider and key step: providers, the pinned model, the index, the key, what is deliberately absent, open points |
 | [Design: AI Analysis](Design-AI-Analysis) | The Curation as the Candidate sees it: the gate, running, failed and completed states, the Statements with their Evidence, open points |
+| [Design: Job Analysis](Design-Job-Analysis) | How a Job Analysis works for the Candidate: the Layers, what the score measures, the start refusals, the states, and the system design; the screens follow in #207 |
 | [Guide: Walk the upload API](Guide-Walk-the-upload-API) | Take a PDF to a confirmed Profile by hand in Swagger UI, one screenshot per step; the Playwright API scenario is its automated twin |
 
 Design pages are named `Design-<Feature>` with their screenshots under `design/<feature>/`; guides are named `Guide-<Topic>` with theirs under `guides/<topic>/`. The system design exports live under `design/system/`.
